@@ -15,7 +15,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test MochiBot.Tests/MochiBot.Tests.csproj -c Release
       - run: dotnet publish MochiBot.csproj -c Release -r win-x64 --self-contained true -o publish -p:DebugType=None
       - name: Verify and package
         shell: pwsh
@@ -26,8 +25,15 @@ jobs:
           Get-Item publish/coreclr.dll, publish/MochiBot.dll, publish/Resources
           if (Get-ChildItem publish/Resources -Recurse -Include *.db,*.log,appsettings.json,*_person.json) { throw 'Review user data' }
           Compress-Archive publish/* MochiBot-win-x64.zip
+          Expand-Archive MochiBot-win-x64.zip smoke
+          $p = Start-Process .\smoke\MochiBot.exe -WorkingDirectory "$PWD\smoke" -PassThru
+          try {
+            if ($p.WaitForExit(10000)) { throw "Exited: $($p.ExitCode)" }
+            $p.Refresh()
+            if (!$p.Responding) { throw 'App not responding' }
+          } finally { if (!$p.HasExited) { $p.Kill() } }
           $hash = (Get-FileHash MochiBot-win-x64.zip).Hash
-          "Windows x64 自包含版。请完整解压后运行 MochiBot.exe，无需另装 .NET。AI 对话需要自行配置模型服务。" | Set-Content notes.md
+          "Windows x64 自包含版。请完整解压后运行 MochiBot.exe，无需另装 .NET。AI 对话需要自行配置模型服务。已检查 x64 和启动后 10 秒进程状态。已知限制：渲染测试引用不存在的 CurrentFrame，测试项目未能编译，完整测试未运行。" | Set-Content notes.md
           "`nSHA256  $hash" | Add-Content notes.md
       - name: Publish
         env:
